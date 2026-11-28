@@ -606,6 +606,21 @@ const check = (name, ok) => { console.log((ok ? 'PASS ' : 'FAIL ') + name); if (
     check('the nightly summary goes out once a day at the set time', after === 2 && later === 2);
     await j('/api/summary-settings', { method: 'PUT', body: { enabled: false } }, admin);
   }
+  // Reply to unanswered: managers send one free message to every client who wrote in the last 24 hours and got no reply yet
+  {
+    const u1 = '9230070001' + Date.now().toString().slice(-4);
+    for (const t of ['hi', 'I want to join classes', 'Waiting Client']) { await inbound(u1, { text: { body: t } }); await sleep(300); }
+    const cu = (await pool.query(`SELECT c.id, c.team FROM conversations c JOIN contacts ct ON ct.id=c.contact_id WHERE ct.wa_id=$1`, [u1])).rows[0];
+    const f = 'team:' + cu.team, before = await j('/api/conversations/unanswered?filter=' + encodeURIComponent(f), {}, admin);
+    const agentNo = await j('/api/conversations/unanswered', {}, a1.token), empty = await j('/api/conversations/reply-unanswered', { method: 'POST', body: { text: ' ', filter: f } }, admin);
+    const go = await j('/api/conversations/reply-unanswered', { method: 'POST', body: { text: 'Hi {{name}}, sorry for the wait!', filter: f } }, admin);
+    let job = go.data; for (let i = 0; i < 60 && job.running; i++) { await sleep(500); job = (await j('/api/conversations/unanswered?filter=' + encodeURIComponent(f), {}, admin)).data.job || {}; }
+    const after = await j('/api/conversations/unanswered?filter=' + encodeURIComponent(f), {}, admin);
+    const got = (await pool.query(`SELECT body, sender_type, status FROM messages WHERE conversation_id=$1 AND direction='out' ORDER BY id DESC LIMIT 1`, [cu.id])).rows[0] || {};
+    check('Reply to unanswered: counts waiting chats, sends each one a message from the manager, then they no longer count', before.status === 200 && before.data.count >= 1
+      && agentNo.status === 403 && empty.status === 400 && go.status === 200 && job.running === false && job.sent >= 1 && after.data.count === 0
+      && got.sender_type === 'agent' && /^Hi \S.*, sorry for the wait!$/.test(got.body || '') && !got.body.includes('{{'));
+  }
   check('agent cannot open admin endpoints', (await j('/api/users', {}, a1.token)).status === 403);
   await pool.end();
   console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED'); process.exit(fails ? 1 : 0);
