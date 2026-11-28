@@ -257,6 +257,8 @@ td .ghost{padding:5px 10px;font-size:12.5px}
 .qcard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:8px;align-content:start}.qcard header{display:flex;align-items:center;gap:8px}.qcard header b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qcard code{background:var(--tint);color:var(--tint-ink);border-radius:6px;padding:2px 8px;font:600 12px/1.5 ui-monospace,Menlo,Consolas,monospace}
 .qcard p{margin:0;background:var(--field);border-radius:10px;padding:10px 12px;font-size:13.5px;color:var(--ink2);white-space:pre-wrap;overflow-wrap:anywhere;max-height:132px;overflow:auto}
+.unans{display:flex;align-items:center;gap:8px;margin:6px 10px 2px;padding:7px 8px 7px 12px;border:1px solid var(--warn-line);background:var(--warnbg);color:var(--ink);border-radius:10px;font-size:13px}.unans span{flex:1;min-width:0}.unans .btn{padding:6px 12px;font-size:12.5px;white-space:nowrap}
+.uopts{display:grid;gap:6px;margin:0 0 10px}.uopts label{display:flex;align-items:center;gap:8px;cursor:pointer}.uqr{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}.uqr button{border:1px solid var(--line);background:var(--pill);color:var(--ink);border-radius:14px;padding:4px 10px;font-size:12.5px}
 .numcard{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:10px;line-height:1.75;color:var(--ink)}.stwrap>.panel,.stwrap>form.panel{max-width:860px;margin-left:0}
 .lrow{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.lrow:first-of-type{border-top:0}.lrow>div,.lrow>span{flex:1;min-width:0}
 /* pop-up forms */
@@ -1052,7 +1054,7 @@ async function boot() {
     <div class="work"><aside class="side"><header class="top">${burger()}<div class="toph"><h1>Live Chat</h1><small id="sub">Loading…</small></div><button class="ib avtop" data-acc="a-top" aria-label="Account">${avatar(S.user.name, 36)}</button></header>
       <div class="tools"><div class="srow"><div class="search">${ico('search', 18)}<input id="q" placeholder="Search name or number"></div><button class="ib fbtn" id="fbtn" type="button" title="Filter by agent or tag" aria-label="Filter by agent or tag">${ico('sliders', 18)}<b class="fdot" hidden></b></button></div>
       <div class="tabs" id="tabs"></div>
-      <div class="filters" id="filt" hidden>${mgr ? '<select id="as"><option value="">All agents</option></select>' : ''}<select id="lf"><option value="">All tags</option></select></div></div><div id="list" class="list"></div><div class="rsz" data-rsz="listw" title="Drag to resize"></div></aside>
+      <div class="filters" id="filt" hidden>${mgr ? '<select id="as"><option value="">All agents</option></select>' : ''}<select id="lf"><option value="">All tags</option></select></div></div>${mgr ? '<div class="unans" id="unans" hidden></div>' : ''}<div id="list" class="list"></div><div class="rsz" data-rsz="listw" title="Drag to resize"></div></aside>
     <main class="main"><div id="chat" class="chat empty">${EMPTY}</div><div id="team" class="team" hidden></div></main>
     <aside class="cpanel" id="cpanel" hidden></aside></div></div>
     ${mgr ? `<nav class="tabbar">${bar.map(k => { const n = NAV.find(x => x[0] === k); return `<button class="tb${k === 'inbox' ? ' on' : ''}" data-nav="${k}">${ico(n[2], 22)}<span>${({ inbox: 'Chats', bc: 'Broadcasts' })[k] || n[1]}</span>${badge(k)}</button>`; }).join('')}</nav>` : ''}
@@ -1116,7 +1118,43 @@ async function loadList() {
   const d = await api('/conversations?' + p); if (d.error) return;
   S.convs = d; renderList(); loadCounts();
 }
-async function loadCounts() { const c = await api('/conversations/counts'); if (c.error) return; S.counts = c; renderTabs(); renderList(true); }
+async function loadCounts() { const c = await api('/conversations/counts'); if (c.error) return; S.counts = c; renderTabs(); renderList(true); loadUnans(); }
+// Managers: a strip above the chat list when clients wrote in the last 24 hours and nobody answered yet, with one button to reply to all of them.
+async function loadUnans(force) {
+  const el = $('#unans'); if (!el || !isMgr()) return;
+  if (!force && S.unansAt && Date.now() - S.unansAt < 30000) return; S.unansAt = Date.now();
+  const r = await api('/conversations/unanswered'); if (r.error || !$('#unans')) return;
+  const j = r.job && r.job.running ? r.job : null;
+  el.hidden = !r.count && !j;
+  el.innerHTML = j ? `${ico('send', 16)}<span>Sending replies… ${j.sent + j.failed} of ${j.total}</span>`
+    : `${ico('clock', 16)}<span><b>${r.count}</b> waiting for a reply</span><button class="btn" id="unansb">Reply to all</button>`;
+  if (j) setTimeout(() => loadUnans(true), 3000);
+  const b = $('#unansb'); if (b) b.onclick = replyUnansDialog;
+}
+async function replyUnansDialog() {
+  const old = $('#m-unans'); if (old) old.remove();
+  const depts = await loadDepts(), box = document.createElement('div');
+  box.innerHTML = modal('m-unans', 'Reply to unanswered chats', `<p class="mute" style="margin:0 0 10px">Clients who wrote in the last 24 hours and got no reply yet. They get a normal WhatsApp message (free, not a template), sent from you in each chat. Closed chats, opted-out and personal contacts are left out.</p>
+    <div class="uopts"><label><input type="radio" name="uf" value="all" checked> All unanswered chats</label><label><input type="radio" name="uf" value="tiktok"> Only clients from TikTok</label>
+    ${depts.length ? `<label><input type="radio" name="uf" value="team"> Only one department <select id="ufd" style="margin-left:6px">${depts.map(d => `<option value="${esc(d.key)}">${esc(d.name)}</option>`).join('')}</select></label>` : ''}</div>
+    <label class="fld"><span>Message (write {{name}} for the client's name)</span><textarea id="ufm" rows="5" placeholder="Hi {{name}}, thank you for your message. …"></textarea></label>
+    ${S.quick && S.quick.length ? `<small class="mute">Or pick a quick reply:</small><div class="uqr">${S.quick.slice(0, 20).map(q => `<button type="button" data-q="${q.id}">/${esc(q.shortcut)}</button>`).join('')}</div>` : ''}
+    <div class="dlg-f"><small class="mute" id="ufc" style="flex:1;align-self:center">Counting…</small><button type="button" class="btn" id="ufsend" disabled>${ico('send', 16)}Send</button></div>`);
+  const m = box.firstElementChild; document.body.appendChild(m); m.hidden = false;
+  const filt = () => { const v = (m.querySelector('[name=uf]:checked') || {}).value; return v === 'team' ? 'team:' + $('#ufd').value : v; };
+  let n = 0; const count = async () => { $('#ufc').textContent = 'Counting…'; const r = await api('/conversations/unanswered?filter=' + encodeURIComponent(filt())); n = r.error ? 0 : r.count;
+    $('#ufc').textContent = r.error ? r.error : `${n} chat${n === 1 ? '' : 's'} will get this message`; $('#ufsend').disabled = !n; };
+  m.querySelectorAll('[name=uf]').forEach(x => x.onchange = count); if ($('#ufd')) $('#ufd').onchange = () => { m.querySelector('[name=uf][value=team]').checked = true; count(); };
+  m.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { const q = S.quick.find(x => String(x.id) === b.dataset.q); if (q) $('#ufm').value = q.body; });
+  count();
+  $('#ufsend').onclick = async () => {
+    const text = $('#ufm').value.trim(); if (!text) return toast('Type the message first');
+    if (!(await sure(`Send this message to ${n} chat${n === 1 ? '' : 's'}?`, 'Each client gets it as a normal WhatsApp message from you. This cannot be undone.', { ok: 'Send now' }))) return;
+    $('#ufsend').disabled = true; const r = await api('/conversations/reply-unanswered', 'POST', { text, filter: filt() });
+    if (r.error) { $('#ufsend').disabled = false; return toast(r.error); }
+    m.remove(); toast(`Sending to ${r.total} chat${r.total === 1 ? '' : 's'}. You can keep working.`); loadUnans(true);
+  };
+}
 function renderTabs() {
   const c = S.counts || {}, mgr = isMgr(), el = $('#tabs'); if (!el) return;
   const tabs = [['open', 'All'], ...(mgr ? [['mine', 'Mine', c.mine]] : []), ['unread', 'Unread', c.unread], ['fav', 'Favourites', c.fav], ...(mgr ? [['unassigned', 'Unassigned', c.unassigned], ['held', 'Held', c.held]] : []), ['closed', 'Closed']];

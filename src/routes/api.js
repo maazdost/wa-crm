@@ -541,6 +541,57 @@ router.post('/messages/resend-failed', required('admin'), wrap(async (req, res) 
   res.json({ sent, failed, chats: chats.size, errors });
 }));
 
+// ---- Reply to unanswered: one message to every client who wrote in the last 24 hours and got no reply yet ----
+// Always a normal free message (the 24-hour window is open), never a template. Closed chats, opted-out and personal contacts,
+// and clients still inside the chatbot are left out. Sent one by one in the background as the sender's own message.
+const UNANSWERED_SQL = (filter, p) => {
+  const w = [`c.company_id=$1`, `c.status<>'closed'`, `(c.status='open' OR c.bot_step='done')`, `c.bot_step NOT IN ('held','ai')`,
+    `c.window_expires_at > now()`, `c.last_customer_message_at > now() - interval '24 hours'`, 'NOT ct.opted_out', 'NOT COALESCE(ct.is_personal,false)',
+    `NOT EXISTS (SELECT 1 FROM messages x WHERE x.conversation_id=c.id AND x.direction='out' AND x.sender_type='agent'
+       AND x.status IN ('sent','delivered','read') AND x.created_at >= c.last_customer_message_at)`];
+  if (filter === 'tiktok') w.push(`ct.channel='tiktok'`);
+  else if (String(filter || '').startsWith('team:')) { p.push(String(filter).slice(5)); w.push(`c.team=$${p.length}`); }
+  return `SELECT c.id FROM conversations c JOIN contacts ct ON ct.id=c.contact_id WHERE ${w.join(' AND ')} ORDER BY c.last_customer_message_at`;
+};
+const unansweredJobs = new Map(); // company id -> { total, sent, failed, running, errors }
+router.get('/conversations/unanswered', required('admin', 'manager'), wrap(async (req, res) => {
+  const p = [C()], rows = (await query(UNANSWERED_SQL(req.query.filter, p), p)).rows;
+  res.json({ count: rows.length, job: unansweredJobs.get(C()) || null });
+}));
+router.post('/conversations/reply-unanswered', required('admin', 'manager'), wrap(async (req, res) => {
+  const text = String(req.body.text || '').trim().slice(0, 4000);
+  if (!text) return res.status(400).json({ error: 'Type the message first' });
+  const cid = C(), old = unansweredJobs.get(cid);
+  if (old && old.running) return res.status(409).json({ error: 'Messages are still being sent. Wait for them to finish.' });
+  const p = [cid], ids = (await query(UNANSWERED_SQL(req.body.filter, p), p)).rows.map(r => r.id);
+  if (!ids.length) return res.status(400).json({ error: 'There are no unanswered chats right now' });
+  const job = { total: ids.length, sent: 0, failed: 0, running: true, errors: {}, started_at: new Date() };
+  unansweredJobs.set(cid, job);
+  res.json(job);
+  const fakeRes = { status: () => ({ json: () => {} }) }, user = req.user;
+  tenant.run(cid, async () => {
+    for (const id of ids) {
+      let c = null;
+      try {
+        c = await loadConversation({ params: { id: String(id) }, user }, fakeRes);
+        if (!c || !windowInfo(c).window_open || c.opted_out) { job.failed++; continue; }
+        const body = text.replace(/\{\{\s*name\s*\}\}/gi, c.contact_name || 'there');
+        const r = await wa.forConversation(c).sendText(c.wa_id, body);
+        await saveOutbound(c, { senderType: 'agent', senderId: user.id, body, waMessageId: r.messages?.[0]?.id });
+        await query('UPDATE conversations SET unread_count=0, escalated_at=NULL WHERE id=$1', [c.id]);
+        job.sent++;
+      } catch (e) {
+        job.failed++; const msg = String(e.message || 'error').slice(0, 200); job.errors[msg] = (job.errors[msg] || 0) + 1;
+        // Saved as a failed message so it shows in the chat with the Resend button
+        if (c) await query(`INSERT INTO messages(conversation_id,direction,sender_type,sender_id,type,body,status,error) VALUES($1,'out','agent',$2,'text',$3,'failed',$4)`,
+          [c.id, user.id, text.replace(/\{\{\s*name\s*\}\}/gi, c.contact_name || 'there'), msg]).catch(() => {});
+      }
+      await new Promise(ok => setTimeout(ok, 400)); // gentle pace for Meta
+    }
+    job.running = false; job.finished_at = new Date();
+  }).catch(e => { job.running = false; console.error('reply unanswered', e.message); });
+}));
+
 router.get('/messages/:id/media', required(), wrap(async (req, res) => {
   const m = (await query(`SELECT m.*, c.assigned_to, c.wa_number_id FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE m.id=$1 AND c.company_id=$2`, [Number(req.params.id) || 0, C()])).rows[0];
   if (!m || !m.media_id) return res.status(404).json({ error: 'not found' });
