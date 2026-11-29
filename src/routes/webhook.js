@@ -190,6 +190,8 @@ async function handleMessage(m, profileName, numId) {
     rt.toConversation(conv, 'message:new', { conversationId: conv.id, message: saved.message, from: { name: contact.profile_name || contact.name || '', wa_id: waId }, assignedTo: conv.assigned_to || null });
     return;
   }
+  // AI Agent after the welcome menu: answers while the client waits for the first word from the team (the agent still sees it all)
+  await ai.assist(conv, contact, msg, waId).catch(e => console.error('ai agent', e.message));
   // Agent-owned chat: if the owner was deactivated, hand to someone else
   if (conv.assigned_to) {
     const owner = (await query('SELECT is_active FROM users WHERE id=$1', [conv.assigned_to])).rows[0];

@@ -243,6 +243,38 @@ async function reply(conv, contact, msg, waId) {
   return { conversation: await fresh(conv.id), finished: false, flow: { name: 'AI Agent' }, newlyAssigned: false };
 }
 
+/**
+ * After the welcome menu: the client is waiting for an agent and nobody from the team has written yet, so the AI answers
+ * their questions (fees, timings, demo class) from the notes. The chat keeps its agent and department and stays in the
+ * agent's list the whole time. It stops for good in this chat when a team member writes, when it hands over (unsure,
+ * error, plan limit), or after the per-chat limit. Only a normal text reply to the client's own new message, so it is
+ * always inside the free 24-hour window and never a paid template. Returns true when it answered.
+ */
+async function assist(conv, contact, msg, waId) {
+  if (!(conv.status === 'open' || (conv.status === 'bot' && conv.bot_step === 'done'))) return false;
+  if (contact.opted_out || contact.is_personal || msg.reaction || msg.callPermission) return false;
+  if (!conv.window_expires_at || new Date(conv.window_expires_at) <= new Date()) return false; // free window only
+  const cfg = await config();
+  if (!on(cfg)) return false;
+  const seen = (await query(`SELECT
+      EXISTS (SELECT 1 FROM messages WHERE conversation_id=$1 AND direction='out' AND sender_type='agent') AS agent,
+      EXISTS (SELECT 1 FROM ai_replies WHERE conversation_id=$1 AND result IN ('handover','error','limit')) AS stopped,
+      (SELECT COUNT(*)::int FROM ai_replies WHERE conversation_id=$1 AND result='answered' AND created_at > now() - interval '24 hours') AS answered`, [conv.id])).rows[0];
+  if (seen.agent || seen.stopped || seen.answered >= cfg.max_replies) return false;
+  const question = msg.body || `[${msg.type}]`;
+  if (await plan.check('ai_replies')) { await log(conv, question, null, 'limit'); return false; }
+  const rows = (await query(`SELECT direction, body, type FROM messages WHERE conversation_id=$1 ORDER BY id DESC LIMIT 24`, [conv.id])).rows.reverse();
+  const turns = rows.map(r => ({ role: r.direction === 'in' ? 'user' : 'assistant', text: r.body || `[${r.type}]` }));
+  const company = (await query('SELECT name FROM companies WHERE id=$1', [tenant.cid()])).rows[0]?.name;
+  let out;
+  try { out = await ask(cfg, company, turns); } catch (e) { console.error('ai agent:', problem(e)); out = { error: problem(e) }; }
+  if (out.error) { await log(conv, question, out.error, 'error', out); return false; }
+  const sent = await wa.forConversation(conv).sendText(waId, out.reply);
+  await saveOutbound(conv, { senderType: 'bot', body: out.reply, waMessageId: sent.messages?.[0]?.id });
+  await log(conv, question, out.reply, out.handover ? 'handover' : 'answered', out);
+  return true;
+}
+
 /** A team member wrote in the chat or closed it: the AI steps back. */
 async function stop(convId) {
   await query(`UPDATE conversations SET bot_step='done', status=CASE WHEN status='bot' AND assigned_to IS NOT NULL THEN 'open' ELSE status END WHERE id=$1 AND bot_step='ai'`, [convId]);
@@ -251,4 +283,4 @@ async function stop(convId) {
 // One line in the server log at start, so it is clear which service answers (never the key itself).
 if (!fake()) { const u = services(); console.log(u.length ? 'AI Agent uses: ' + u.map(x => `${x.label} (${x.models[0]})`).join(', then ') : 'AI Agent is not connected: set GEMINI_API_KEY or GROQ_API_KEY (both free) or ANTHROPIC_API_KEY'); }
 
-module.exports = { TONES, LANGS, DEFAULTS, NOTES_MAX, MODEL, SERVICES, services, readAnswer, ready, config, save, on, ask, problem, reply, reopen, handover, stop };
+module.exports = { TONES, LANGS, DEFAULTS, NOTES_MAX, MODEL, SERVICES, services, readAnswer, ready, config, save, on, ask, problem, reply, reopen, handover, stop, assist };

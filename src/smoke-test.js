@@ -376,6 +376,17 @@ const check = (name, ok) => { console.log((ok ? 'PASS ' : 'FAIL ') + name); if (
     const q6 = '9230030006' + u4;
     await inbound(q6, { text: { body: 'hi' } }); await sleep(400);
     check('switched off, new clients get the welcome bot as before', (await convOf(q6)).bot_step === 'ask_intent');
+    // after the welcome menu, while the client waits for an agent, the AI answers; it stops once a team member writes
+    await inbound(q6, { text: { body: 'more info' } }); await sleep(300); await inbound(q6, { text: { body: 'Waiting Client' } }); await sleep(500);
+    let c6 = await convOf(q6); const before6 = (await botSaid(q6)).length, agent6 = c6.assigned_to;
+    await aiSet({ enabled: true });
+    await inbound(q6, { text: { body: 'What is the fee?' } }); await sleep(600);
+    const s6 = await botSaid(q6); c6 = await convOf(q6);
+    const helped = s6.length === before6 + 1 && /^TEST ANSWER/.test(s6[s6.length - 1]) && c6.status === 'open' && c6.assigned_to === agent6 && await lastLog(q6) === 'answered';
+    await j(`/api/conversations/${c6.id}/messages`, { method: 'POST', body: { text: 'Hello, I am your advisor.' } }, admin);
+    await inbound(q6, { text: { body: 'ok and timings?' } }); await sleep(500);
+    check('after the welcome menu the AI answers the waiting client, keeps the agent, and goes quiet once the team writes', !!agent6 && helped && (await botSaid(q6)).length === s6.length);
+    await aiSet({ enabled: false });
     if (wasOn.length) await pool.query('UPDATE bot_flows SET active=TRUE WHERE id = ANY($1::int[])', [wasOn]);
   }
   // Managers and admins can be put in the rotation: they get new chats, still see all chats, and have a "Mine" tab
