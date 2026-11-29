@@ -540,6 +540,10 @@ const check = (name, ok) => { console.log((ok ? 'PASS ' : 'FAIL ') + name); if (
     const tagged = (await pool.query(`SELECT 1 FROM conversation_labels cl JOIN labels l ON l.id=cl.label_id WHERE cl.conversation_id=$1 AND l.name='Demo booked'`, [c1.id])).rows.length;
     check('a client asking for the demo gets place buttons, books a seat and is sent to Classes', set.status === 200 && asked.length === 1 && c1.team === 'classes' && c1.assigned_to === a3.user.id
       && said1.length >= 3 && said1.some(x => /^Your seat is booked, WA: Khushab office, \w{3} \d+ \w{3} at 11:59 PM/.test(x)) && bk.length === 1 && bk[0].status === 'booked' && tagged === 1);
+    const d3 = '9230090003' + Date.now().toString().slice(-4);
+    await inbound(d3, { type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'qr_1', title: 'Book free class' } } }); await sleep(500);
+    const saidQ = await botSaid(d3);
+    check('tapping a quick reply button that says "free class" starts the demo booking', saidQ.length === 1 && /demo class/i.test(saidQ[0]));
     await inbound(d2, { text: { body: 'free class please' } }); await sleep(400);
     await inbound(d2, tap(`demo:d:office:${today}`)); await sleep(500);
     const said2 = await botSaid(d2), c2 = await convOf(d2);

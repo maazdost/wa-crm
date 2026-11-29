@@ -150,7 +150,9 @@ async function handle(conv, contact, msg) {
   const id = String(msg.buttonId || '');
   const words = id.startsWith('demo:') ? null : (Array.isArray(s.words) ? s.words : []);
   if (!id.startsWith('demo:')) {
-    if (msg.type !== 'text' || !msg.body || !words.length) return null;
+    // A typed message, or a tap on a quick reply button such as "Book free demo" sent by an agent
+    const tap = (msg.type === 'interactive' || msg.type === 'button') && /^qr_/.test(id);
+    if ((msg.type !== 'text' && !tap) || !msg.body || !words.length) return null;
     if (conv.status === 'bot' && ['ask_intent', 'ask_name'].includes(conv.bot_step)) return null;
     if (!autoreply.matches({ keywords: words, match_type: 'contains' }, msg.body)) return null;
   }
