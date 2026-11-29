@@ -16,7 +16,7 @@ const DEFAULTS = {
   demo: {
     enabled: false, tz: 'Asia/Karachi', days: [5, 6], team: '', words: ['demo class', 'free demo', 'free class', 'trial class'], // not just "demo": in trading it often means a demo account
     places: [{ key: 'office', name: 'At our office', time: '19:00', seats: 30, info: '' }, { key: 'online', name: 'Online', time: '20:30', seats: 100, info: '' }],
-    morning: '10:00', before: 60, template: '',
+    reminders: true, morning: '10:00', before: 60, template: '', // reminders: false sends no reminders at all
     ask: 'Our free demo class: where would you like to join?',
     pick_day: 'Which day suits you for the {{place}} demo class?',
     booked: 'Your seat is booked, {{first_name}}: {{place}}, {{date}} at {{time}}. We will remind you before the class.',

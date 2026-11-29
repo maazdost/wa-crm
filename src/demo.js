@@ -186,7 +186,7 @@ async function mark(b, status) {
 
 /** Reminders for today's classes: one in the morning and one shortly before. Each is claimed first, so it never goes twice. */
 async function remindCompany() {
-  const s = await cfg(); if (!s.enabled) return [];
+  const s = await cfg(); if (!s.enabled || s.reminders === false) return []; // reminders switched off on the Demo Classes page
   const now = localNow(s.tz), done = [];
   const rows = (await query(`SELECT b.*, to_char(b.day,'YYYY-MM-DD') AS d FROM demo_bookings b WHERE b.company_id=$1 AND b.status='booked' AND b.day=$2 AND (b.morning_at IS NULL OR b.hour_at IS NULL)`, [tenant.cid(), now.date])).rows;
   for (const b of rows) {
