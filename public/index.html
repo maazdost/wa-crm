@@ -2331,7 +2331,7 @@ const dTime = t => { const [h, m] = String(t || '0:0').split(':').map(Number); r
 const DSTAT = { booked: ['Booked', ''], came: ['Came', 'ok'], missed: ["Didn't come", 'closed'], joined: ['Joined the course', 'ok'], cancelled: ['Cancelled', 'closed'] };
 async function showDemo() {
   const mgr = isMgr();
-  const sc = screen('Demo Classes', 'Clients book a free demo seat in the chat by tapping a place and a day. They get a reminder on the morning of the class and shortly before it. After the class, mark who came: they get the right next message.',
+  const sc = screen('Demo Classes', 'Clients book a free demo seat in the chat by tapping a place and a day. If reminders are on, they get one on the morning of the class and one shortly before it. After the class, mark who came: they get the right next message.',
     mgr ? `<button class="btn" id="dset">${ico('sliders', 16)}Settings</button>` : '');
   const d = await api('/demo'); if (d.error) return toast(d.error); if (S.nav !== 'dc') return;
   const s = d.settings, st = d.stats, places = arr(s.places), pname = k => (places.find(p => p.key === k) || { name: k }).name, ptime = k => (places.find(p => p.key === k) || {}).time;
@@ -2376,6 +2376,7 @@ async function demoSettings(s) {
     <div id="dspl">${[0, 1, 2].map(i => pl(places[i] || {}, i)).join('')}</div><small class="mute">${tr('Leave a place name empty to remove it. Up to 3 places.')}</small>
     <div class="qtwo"><label class="fld"><span>${tr('Send new clients who book to')}</span><select id="ds_team"><option value="">${tr('Keep their department')}</option>${deps.map(x => `<option value="${esc(x.key)}"${x.key === s.team ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
       <label class="fld"><span>${tr('Words that start booking, separated by commas')}</span><input id="ds_words" value="${esc(arr(s.words).join(', '))}"></label></div>
+    <label class="fld drow"><span>${tr('Send reminders before the class (each reminder is a paid WhatsApp message)')}</span><label class="tog"><input type="checkbox" id="ds_rem"${s.reminders !== false ? ' checked' : ''} aria-label="Reminders on"><i></i></label></label>
     <div class="qtwo"><label class="fld"><span>${tr('Morning reminder at')}</span><input type="time" id="ds_morning" value="${esc(s.morning || '10:00')}"></label>
       <label class="fld"><span>${tr('Second reminder, minutes before the class')}</span><input type="number" min="10" max="600" id="ds_before" value="${s.before || 60}"></label></div>
     <label class="fld"><span>${tr('Template for clients who have not written in 24 hours ({{1}} name, {{2}} day, time and place, {{3}} link or address)')}</span><select id="ds_tpl"><option value="">${tr('None: only clients who wrote in the last 24 hours get reminders')}</option>${tpls.map(t => `<option${t.name === s.template ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
@@ -2385,7 +2386,7 @@ async function demoSettings(s) {
     <div class="dlg-f"><button type="button" class="ghost" data-close>Cancel</button><button class="btn">Save</button></div></form>`, 1));
   const m = $('#m-ds'); m.hidden = false; m.querySelectorAll('[data-close]').forEach(b => b.onclick = () => m.remove());
   $('#dsf').onsubmit = async e => { e.preventDefault();
-    const body = { enabled: $('#ds_on').checked, days: [...m.querySelectorAll('[data-dd]')].filter(x => x.checked).map(x => +x.dataset.dd),
+    const body = { enabled: $('#ds_on').checked, reminders: $('#ds_rem').checked, days: [...m.querySelectorAll('[data-dd]')].filter(x => x.checked).map(x => +x.dataset.dd),
       places: [0, 1, 2].map(i => ({ key: m.querySelector(`[data-pk="${i}"]`).value || (i === 0 ? 'office' : i === 1 ? 'online' : 'place3'), name: m.querySelector(`[data-pn="${i}"]`).value.trim(), time: m.querySelector(`[data-pt="${i}"]`).value, seats: +m.querySelector(`[data-ps="${i}"]`).value, info: m.querySelector(`[data-pi="${i}"]`).value })).filter(p => p.name),
       team: $('#ds_team').value, words: $('#ds_words').value, morning: $('#ds_morning').value, before: +$('#ds_before').value, template: $('#ds_tpl').value };
     ['ask', 'pick_day', 'booked', 'remind_morning', 'remind_hour', 'came', 'missed', 'full', 'none'].forEach(k => body[k] = $('#ds_' + k).value);

@@ -94,7 +94,7 @@ router.put('/demo-settings', mgr, wrap(async (req, res) => {
   const team = str(b.team, 40);
   if (team && !(await query('SELECT 1 FROM departments WHERE key=$1 AND company_id=$2', [team, C()])).rows[0]) return res.status(400).json({ error: 'Unknown department' });
   const words = (Array.isArray(b.words) ? b.words : String(b.words == null ? cur.words.join(',') : b.words).split(',')).map(w => str(w, 40).toLowerCase()).filter(Boolean).slice(0, 20);
-  const v = { ...cur, enabled: 'enabled' in b ? !!b.enabled : cur.enabled, places, days, team, words,
+  const v = { ...cur, enabled: 'enabled' in b ? !!b.enabled : cur.enabled, reminders: 'reminders' in b ? !!b.reminders : cur.reminders !== false, places, days, team, words,
     morning: isTime(b.morning) ? b.morning : cur.morning, before: Math.min(600, Math.max(10, Math.round(Number(b.before)) || cur.before || 60)),
     template: str(b.template == null ? cur.template : b.template, 512) };
   for (const f of ['ask', 'pick_day', 'booked', 'full', 'none', 'remind_morning', 'remind_hour', 'came', 'missed']) if (typeof b[f] === 'string') v[f] = b[f].trim().slice(0, 1000);
