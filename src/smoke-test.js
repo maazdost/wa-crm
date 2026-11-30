@@ -376,6 +376,17 @@ const check = (name, ok) => { console.log((ok ? 'PASS ' : 'FAIL ') + name); if (
     const q6 = '9230030006' + u4;
     await inbound(q6, { text: { body: 'hi' } }); await sleep(400);
     check('switched off, new clients get the welcome bot as before', (await convOf(q6)).bot_step === 'ask_intent');
+    // after the welcome menu, while the client waits for an agent, the AI answers; it stops once a team member writes
+    await inbound(q6, { text: { body: 'more info' } }); await sleep(300); await inbound(q6, { text: { body: 'Waiting Client' } }); await sleep(500);
+    let c6 = await convOf(q6); const before6 = (await botSaid(q6)).length, agent6 = c6.assigned_to;
+    await aiSet({ enabled: true });
+    await inbound(q6, { text: { body: 'What is the fee?' } }); await sleep(600);
+    const s6 = await botSaid(q6); c6 = await convOf(q6);
+    const helped = s6.length === before6 + 1 && /^TEST ANSWER/.test(s6[s6.length - 1]) && c6.status === 'open' && c6.assigned_to === agent6 && await lastLog(q6) === 'answered';
+    await j(`/api/conversations/${c6.id}/messages`, { method: 'POST', body: { text: 'Hello, I am your advisor.' } }, admin);
+    await inbound(q6, { text: { body: 'ok and timings?' } }); await sleep(500);
+    check('after the welcome menu the AI answers the waiting client, keeps the agent, and goes quiet once the team writes', !!agent6 && helped && (await botSaid(q6)).length === s6.length);
+    await aiSet({ enabled: false });
     if (wasOn.length) await pool.query('UPDATE bot_flows SET active=TRUE WHERE id = ANY($1::int[])', [wasOn]);
   }
   // Managers and admins can be put in the rotation: they get new chats, still see all chats, and have a "Mine" tab
@@ -540,6 +551,10 @@ const check = (name, ok) => { console.log((ok ? 'PASS ' : 'FAIL ') + name); if (
     const tagged = (await pool.query(`SELECT 1 FROM conversation_labels cl JOIN labels l ON l.id=cl.label_id WHERE cl.conversation_id=$1 AND l.name='Demo booked'`, [c1.id])).rows.length;
     check('a client asking for the demo gets place buttons, books a seat and is sent to Classes', set.status === 200 && asked.length === 1 && c1.team === 'classes' && c1.assigned_to === a3.user.id
       && said1.length >= 3 && said1.some(x => /^Your seat is booked, WA: Khushab office, \w{3} \d+ \w{3} at 11:59 PM/.test(x)) && bk.length === 1 && bk[0].status === 'booked' && tagged === 1);
+    const d3 = '9230090003' + Date.now().toString().slice(-4);
+    await inbound(d3, { type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'qr_1', title: 'Book free class' } } }); await sleep(500);
+    const saidQ = await botSaid(d3);
+    check('tapping a quick reply button that says "free class" starts the demo booking', saidQ.length === 1 && /demo class/i.test(saidQ[0]));
     await inbound(d2, { text: { body: 'free class please' } }); await sleep(400);
     await inbound(d2, tap(`demo:d:office:${today}`)); await sleep(500);
     const said2 = await botSaid(d2), c2 = await convOf(d2);
