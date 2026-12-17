@@ -1,7 +1,10 @@
 <!doctype html><html><body><p id="s">loading video...</p><script>
+const say=m=>{document.getElementById('s').textContent=m;try{window.opener&&window.opener.postMessage({wofStatus:m},'*')}catch(e){}};
+say('start opener='+(!!window.opener));
 (async()=>{try{
 const r=await fetch('https://raw.githubusercontent.com/maazdost/wa-crm/claude/project-thread-ud3joi/tmp-media/wof-session-2027.mp4');
+say('fetched '+r.status);
 const b=await r.blob();const f=new File([b],'forex-master-plan-2027.mp4',{type:'video/mp4'});
-window.opener.postMessage({wofFile:f},'*');document.getElementById('s').textContent='sent '+b.size;
-setTimeout(()=>window.close(),1500);}catch(e){document.getElementById('s').textContent='ERR '+e.message;}})();
+window.opener.postMessage({wofFile:f},'*');say('sent '+b.size);
+}catch(e){say('ERR '+e.message);}})();
 </script></body></html>
